@@ -1,35 +1,35 @@
- # 📘 WIKI 3 — DATABASE DESIGN  
-Project: MarketPulse TR  
-Version: v1.0  
-Database: PostgreSQL  
-ORM Strategy: Code-First (EF Core)
+# 📘 WIKI 3 — VERİTABANI TASARIMI  
+Proje: MarketPulse TR  
+Versiyon: v1.0  
+Veritabanı: PostgreSQL  
+ORM Stratejisi: Code-First (EF Core)
 
 ---
 
-# 1. Overview
+# 1. Genel Bakış
 
-## 1.1 Architecture Type
+## 1.1 Mimari Tipi
 
-Hybrid data model:
+Hibrit veri modeli:
 
 - Transactional (OLTP)
-- Time-series (history tables)
-- Precomputed analytics
+- Time-series (geçmiş fiyat & stok tabloları)
+- Önceden hesaplanmış analitik tablolar
 
-## 1.2 Schema Separation
+## 1.2 Schema Ayrımı
 
-Logical schema structure:
+Mantıksal schema yapısı:
 
 - `core`
 - `marketplace`
 - `tracking`
 - `analytics`
 
-Purpose:
+Amaç:
 
-- Domain isolation
-- Future microservice readiness
-- Clear migration boundaries
+- Domain izolasyonu
+- Gelecekte mikroservise ayrılma kolaylığı
+- Migration süreçlerinin sade olması
 
 ---
 
@@ -37,41 +37,41 @@ Purpose:
 
 ---
 
-## 2.1 User
+## 2.1 User (Kullanıcı)
 
-Represents system users.
+Sisteme giriş yapan kullanıcıları temsil eder.
 
-### Properties
+### Alanlar (Properties)
 
-| Name | Type | Required | Description |
+| Alan | Tip | Zorunlu | Açıklama |
 |------|------|----------|------------|
-| Id | Guid | Yes | Primary Key |
-| Email | string(255) | Yes | Unique login |
-| PasswordHash | string | Yes | Hashed password |
-| Role | string(50) | Yes | Admin / Seller |
-| IsActive | bool | Yes | Soft status |
-| CreatedAt | DateTime | Yes | Creation timestamp |
-| UpdatedAt | DateTime? | No | Last update |
+| Id | Guid | Evet | Primary Key |
+| Email | string(255) | Evet | Benzersiz giriş alanı |
+| PasswordHash | string | Evet | Hashlenmiş parola |
+| Role | string(50) | Evet | Admin / Seller |
+| IsActive | bool | Evet | Hesap aktif mi |
+| CreatedAt | DateTime | Evet | Oluşturulma tarihi |
+| UpdatedAt | DateTime? | Hayır | Güncellenme tarihi |
 
-### Constraints
+### Kısıtlar
 
 - Unique: Email
 
-### Relations
+### İlişkiler
 
-- 1 User → N Subscriptions
-- 1 User → N UserTrackedProducts
-- 1 User → N Alerts
+- 1 User → N Subscription
+- 1 User → N UserTrackedProduct
+- 1 User → N Alert
 
 ---
 
-## 2.2 Subscription
+## 2.2 Subscription (Abonelik)
 
-Represents user subscription plans.
+Kullanıcının plan bilgisini tutar.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | Id | Guid |
 | UserId | Guid |
@@ -81,13 +81,13 @@ Represents user subscription plans.
 | IsActive | bool |
 | CreatedAt | DateTime |
 
-### Relations
+### İlişkiler
 
 - FK → User
 
 ### Index
 
-- Index(UserId)
+- UserId
 
 ---
 
@@ -95,33 +95,33 @@ Represents user subscription plans.
 
 ---
 
-## 3.1 Marketplace
+## 3.1 Marketplace (Pazar Yeri)
 
-Static reference entity.
+Statik referans tablosudur.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | Id | short |
 | Name | string(100) |
 | Country | string(10) |
 
-### Relations
+### İlişkiler
 
-- 1 Marketplace → N Categories
-- 1 Marketplace → N Products
-- 1 Marketplace → N Sellers
+- 1 Marketplace → N Category
+- 1 Marketplace → N Product
+- 1 Marketplace → N Seller
 
 ---
 
-## 3.2 Category
+## 3.2 Category (Kategori)
 
-Self-referencing hierarchical structure.
+Hiyerarşik (self-referencing) yapıdadır.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | Id | long |
 | MarketplaceId | short |
@@ -129,11 +129,11 @@ Self-referencing hierarchical structure.
 | ParentId | long? |
 | CreatedAt | DateTime |
 
-### Relations
+### İlişkiler
 
 - FK → Marketplace
 - Self Reference → ParentCategory
-- 1 Category → N Products
+- 1 Category → N Product
 
 ### Index
 
@@ -142,13 +142,13 @@ Self-referencing hierarchical structure.
 
 ---
 
-## 3.3 Product (Master Entity)
+## 3.3 Product (Ana Ürün)
 
-Represents a unique marketplace product.
+Marketplace üzerindeki tekil ürünü temsil eder.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | Id | long |
 | MarketplaceId | short |
@@ -162,18 +162,18 @@ Represents a unique marketplace product.
 | CreatedAt | DateTime |
 | UpdatedAt | DateTime? |
 
-### Constraints
+### Kısıtlar
 
 - Unique: (MarketplaceId + ExternalId)
 
-### Relations
+### İlişkiler
 
 - FK → Marketplace
 - FK → Category
-- 1 Product → N ProductOffers
+- 1 Product → N ProductOffer
 - 1 Product → N PriceHistory
 - 1 Product → N StockHistory
-- 1 Product → N UserTrackedProducts
+- 1 Product → N UserTrackedProduct
 
 ### Index
 
@@ -182,13 +182,13 @@ Represents a unique marketplace product.
 
 ---
 
-## 3.4 Seller
+## 3.4 Seller (Satıcı)
 
-Represents a marketplace seller.
+Marketplace üzerindeki satıcıyı temsil eder.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | Id | long |
 | MarketplaceId | short |
@@ -198,25 +198,26 @@ Represents a marketplace seller.
 | ReviewCount | int? |
 | CreatedAt | DateTime |
 
-### Constraints
+### Kısıtlar
 
 - Unique: (MarketplaceId + ExternalId)
 
-### Relations
+### İlişkiler
 
-- 1 Seller → N ProductOffers
+- 1 Seller → N ProductOffer
 - 1 Seller → N PriceHistory
 - 1 Seller → N StockHistory
 
 ---
 
-## 3.5 ProductOffer (Current Snapshot)
+## 3.5 ProductOffer (Anlık Durum Tablosu)
 
-Represents current state per product + seller.
+Her ürün + satıcı kombinasyonu için tek satır içerir.  
+Dashboard sorguları için optimize edilmiştir.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | Id | long |
 | ProductId | long |
@@ -230,11 +231,11 @@ Represents current state per product + seller.
 | CreatedAt | DateTime |
 | UpdatedAt | DateTime? |
 
-### Constraints
+### Kısıtlar
 
 - Unique: (ProductId + SellerId)
 
-### Relations
+### İlişkiler
 
 - FK → Product
 - FK → Seller
@@ -245,29 +246,29 @@ Represents current state per product + seller.
 - SellerId
 - CurrentPrice
 
-Purpose:
+### Amaç
 
-- Fast dashboard queries
-- Price comparison
-- Stock availability
-
----
-
-# 4. Time-Series Tables
-
-⚠ High-write optimized  
-⚠ No foreign keys  
-⚠ Designed for partitioning  
+- En ucuz satıcıyı hızlı bulma
+- Anlık stok görüntüleme
+- Fiyat karşılaştırması
 
 ---
 
-## 4.1 PriceHistory
+# 4. Time-Series Tablolar
 
-Stores historical price records.
+⚠ Yüksek yazma performansı için optimize edilmiştir  
+⚠ Foreign Key yoktur  
+⚠ Partition mantığına uygundur  
 
-### Properties
+---
 
-| Name | Type |
+## 4.1 PriceHistory (Fiyat Geçmişi)
+
+Ürünün geçmiş fiyat kayıtlarını tutar.
+
+### Alanlar
+
+| Alan | Tip |
 |------|------|
 | ProductId | long |
 | SellerId | long |
@@ -285,21 +286,21 @@ Stores historical price records.
 - (ProductId, ScrapedAt DESC)
 - (SellerId, ScrapedAt DESC)
 
-Purpose:
+### Amaç
 
-- Price trend analysis
-- Volatility calculation
-- Historical comparison
+- Fiyat trend grafikleri
+- Volatilite hesaplama
+- Geçmiş fiyat karşılaştırması
 
 ---
 
-## 4.2 StockHistory
+## 4.2 StockHistory (Stok Geçmişi)
 
-Stores historical stock records.
+Stok değişim geçmişini tutar.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | ProductId | long |
 | SellerId | long |
@@ -312,10 +313,10 @@ Stores historical stock records.
 - SellerId
 - ScrapedAt
 
-Purpose:
+### Amaç
 
-- Sales estimation (stock delta)
-- Inventory analytics
+- Satış tahmini (stok farkı)
+- Envanter analizi
 
 ---
 
@@ -323,42 +324,42 @@ Purpose:
 
 ---
 
-## 5.1 UserTrackedProduct
+## 5.1 UserTrackedProduct (Takip Edilen Ürün)
 
-Represents user watchlist.
+Kullanıcının takip listesi.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | Id | Guid |
 | UserId | Guid |
 | ProductId | long |
 | CreatedAt | DateTime |
 
-### Constraints
+### Kısıtlar
 
 - Unique: (UserId + ProductId)
 
-### Relations
+### İlişkiler
 
 - FK → User
 - FK → Product
 
-Purpose:
+### Amaç
 
-- User tracking dashboard
-- Watchlist functionality
+- Kullanıcı paneli
+- Watchlist yönetimi
 
 ---
 
-## 5.2 Alert
+## 5.2 Alert (Alarm)
 
-Represents user-defined alerts.
+Kullanıcıya ait fiyat / stok alarmı.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | Id | Guid |
 | UserId | Guid |
@@ -368,30 +369,31 @@ Represents user-defined alerts.
 | IsActive | bool |
 | CreatedAt | DateTime |
 
-### Relations
+### İlişkiler
 
 - FK → User
 
-Purpose:
+### Amaç
 
-- Price drop notification
-- Stock alert system
+- Fiyat düştüğünde bildirim
+- Stok geldiğinde bildirim
 
 ---
 
 # 6. Analytics Schema
 
-Raw tables are not directly queried by dashboard.
+Raw tablolar dashboard tarafından direkt sorgulanmaz.  
+Analitik tablolar nightly batch job ile doldurulur.
 
 ---
 
 ## 6.1 ProductDailyMetric
 
-Daily aggregated product metrics.
+Ürünün günlük özet verisi.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | ProductId | long |
 | Date | DateOnly |
@@ -405,20 +407,20 @@ Daily aggregated product metrics.
 
 - (ProductId + Date)
 
-Purpose:
+### Amaç
 
-- Daily trend graphs
-- Performance analysis
+- Günlük grafik üretimi
+- Performans analizi
 
 ---
 
 ## 6.2 CategoryDailyMetric
 
-Daily aggregated category metrics.
+Kategori bazlı günlük özet.
 
-### Properties
+### Alanlar
 
-| Name | Type |
+| Alan | Tip |
 |------|------|
 | CategoryId | long |
 | Date | DateOnly |
@@ -430,39 +432,39 @@ Daily aggregated category metrics.
 
 - (CategoryId + Date)
 
-Purpose:
+### Amaç
 
-- Category trend analysis
-- Market volume monitoring
+- Kategori trend analizi
+- Pazar hacim analizi
 
 ---
 
-# 7. Data Flow Summary
+# 7. Veri Akışı Özeti
 
-When a scrape occurs:
+Scrape işlemi sonrası:
 
-1. Product check (create/update if needed)
-2. Seller check
+1. Product kontrol edilir (yoksa oluşturulur)
+2. Seller kontrol edilir
 3. ProductOffer → UPSERT
 4. PriceHistory → INSERT
 5. StockHistory → INSERT
 
-Nightly batch job:
+Gece batch job:
 
-- Calculates ProductDailyMetric
-- Calculates CategoryDailyMetric
-
----
-
-# 8. Design Principles
-
-- Snapshot table for fast reads
-- History tables for analytics
-- No FK in time-series tables
-- Composite keys for uniqueness
-- Unique constraints for external identifiers
-- Aggregation isolation from raw data
+- ProductDailyMetric hesaplanır
+- CategoryDailyMetric hesaplanır
 
 ---
 
-DATABASE DESIGN — FINAL VERSION
+# 8. Tasarım Prensipleri
+
+- Snapshot tablosu hızlı okuma için
+- History tabloları analitik için
+- Time-series tablolarda FK yok
+- Composite key kullanımı
+- ExternalId için unique zorunlu
+- Raw ve analitik veri ayrımı
+
+---
+
+VERİTABANI TASARIMI — FINAL
