@@ -1,304 +1,518 @@
-# DATABASE DESIGN V2 – FINAL PRODUCTION STRUCTURE
+---
+
+# 📘 MARKETPULSE TR
+
+# DATABASE DESIGN – PRODUCTION SPEC (FINAL)
 
 ---
 
-# 1. Genel Tasarım İlkeleri
+# 0️⃣ TASARIM PRENSİPLERİ
 
-Bu veritabanı tasarımı:
+Bu DB şu prensiplere göre tasarlanmıştır:
 
-- Multi-tenant SaaS uyumludur
-- Write-heavy (price history) optimize edilmiştir
-- Future-proof (microservice’e evrilebilir)
-- Partitioning desteklidir
-- Soft delete desteklidir
-- Audit alanları içerir
-- Repricing & Scraper ile tam uyumludur
-
-Veritabanı: PostgreSQL  
-ORM: EF Core (Code First)
+1. **Marketplace-centric**
+2. **Satıcıdan bağımsız veri**
+3. **Snapshot-first architecture**
+4. **Event-based history**
+5. **Analytics derived layer**
+6. **Multi-platform future ready**
+7. **Partition-friendly**
+8. **OLTP + Analytics hybrid yapı**
 
 ---
 
-# 2. Multi-Tenant Model
+# 1️⃣ DOMAIN MODEL OVERVIEW
 
-Tenant izolasyonu:
+MarketPulse şu gerçeği temsil eder:
 
-- Her tabloda `TenantId` bulunur
-- Row-level isolation uygulanır
-- Global query filter EF tarafında zorunlu olur
+> Marketplace → Category → Product → Seller → Offer → Daily State → Intelligence
 
-Tenant = Seller hesabı
+Bu zincir kırılmaz.
 
 ---
 
-# 3. Core Tablolar
+# 2️⃣ CORE DOMAIN LAYER
+
+Bu katman marketplace’in gerçek dünyasını temsil eder.
 
 ---
 
-## 3.1 Tenants
+## 2.1 Marketplace
 
-Sisteme kayıtlı satıcılar.
+Her platform için tek kayıt.
 
-**Tenants**
+**Amaç:** Multi-platform expansion hazırlığı.
 
-- Id (UUID) PK
-- Name (varchar 200)
-- Email (varchar 200)
-- PlanType (smallint)  // Free, Basic, Pro
-- IsActive (boolean)
-- CreatedAt (timestamp)
-- UpdatedAt (timestamp)
+```sql
+Marketplace
+- id (bigint, PK)
+- name (varchar)                 -- Trendyol
+- country_code (varchar)
+- currency (varchar)
+- timezone (varchar)
+- is_active (boolean)
+- created_at (timestamp)
+```
 
 Index:
-- Unique (Email)
+
+* unique(name)
 
 ---
 
-## 3.2 Users
+## 2.2 Category
 
-Tenant içindeki kullanıcılar.
+Hiyerarşik yapı.
 
-**Users**
-
-- Id (UUID) PK
-- TenantId (UUID) FK → Tenants(Id)
-- Email (varchar 200)
-- PasswordHash (varchar 500)
-- Role (smallint)  // Owner, Manager
-- IsActive (boolean)
-- CreatedAt
-- UpdatedAt
+```sql
+Category
+- id (bigint, PK)
+- marketplace_id (FK → Marketplace.id)
+- parent_id (nullable FK → Category.id)
+- name (varchar)
+- level (int)
+- full_path (text)
+- external_category_id (varchar)
+- is_leaf (boolean)
+- created_at (timestamp)
+```
 
 Index:
-- (TenantId, Email) Unique
+
+* (marketplace_id, parent_id)
+* (external_category_id)
+* GIN(full_path)
+
+Açıklama:
+
+* full_path sorgulama performansı sağlar
+* level = hiyerarşi derinliği
+* is_leaf = ürün atanabilir kategori
 
 ---
 
-## 3.3 Products (Kendi Ürünlerimiz)
+## 2.3 Brand
 
-Tenant’ın kendi ürünleri.
-
-**Products**
-
-- Id (UUID) PK
-- TenantId (UUID) FK → Tenants
-- Platform (smallint)  // Trendyol, HB vs
-- PlatformProductId (varchar 150)
-- Name (varchar 500)
-- SKU (varchar 150)
-- Barcode (varchar 150)
-- CurrentPrice (decimal 18,2)
-- CostPrice (decimal 18,2)
-- MinimumPrice (decimal 18,2)
-- MaximumPrice (decimal 18,2)
-- IsActive (boolean)
-- CreatedAt
-- UpdatedAt
+```sql
+Brand
+- id (bigint, PK)
+- name (varchar)
+- normalized_name (varchar)
+- created_at
+```
 
 Index:
-- (TenantId, PlatformProductId)
-- (TenantId, SKU)
-- (TenantId, Barcode)
+
+* unique(normalized_name)
 
 ---
 
-## 3.4 CompetitorProducts
+## 2.4 Product (GLOBAL PRODUCT)
 
-Rakip ürün eşleştirmeleri.
+Marketplace’te listelenen ürün.
 
-**CompetitorProducts**
-
-- Id (UUID) PK
-- TenantId (UUID) FK → Tenants
-- OwnProductId (UUID) FK → Products
-- Platform (smallint)
-- CompetitorUrl (text)
-- LastKnownPrice (decimal 18,2)
-- LastScrapedAt (timestamp)
-- IsActive (boolean)
-- CreatedAt
-- UpdatedAt
+```sql
+Product
+- id (bigint, PK)
+- marketplace_id (FK)
+- category_id (FK)
+- brand_id (nullable FK)
+- external_product_id (varchar)
+- title (text)
+- normalized_title (text)
+- attributes_jsonb (jsonb)
+- image_url (text)
+- first_seen_at (timestamp)
+- last_seen_at (timestamp)
+- created_at (timestamp)
+```
 
 Index:
-- (TenantId, OwnProductId)
-- (TenantId, Platform)
+
+* unique(marketplace_id, external_product_id)
+* (category_id)
+* (brand_id)
+* GIN(normalized_title trigram)
+* GIN(attributes_jsonb)
+
+Açıklama:
+
+* attributes_jsonb = dinamik özellikler (renk, beden, ram, vs.)
+* normalized_title = duplicate detection için
 
 ---
 
-# 4. Price History (Write-Heavy Critical Table)
+## 2.5 Seller (GLOBAL SELLER)
 
-Bu sistemin en kritik tablosudur.
-
-Günlük binlerce kayıt üretir.
-
----
-
-## 4.1 CompetitorPriceHistory
-
-**CompetitorPriceHistory**
-
-- Id (bigserial) PK
-- TenantId (UUID)
-- CompetitorProductId (UUID)
-- Price (decimal 18,2)
-- StockStatus (smallint)
-- CampaignFlag (boolean)
-- ScrapedAt (timestamp)
-
-FK:
-- CompetitorProductId → CompetitorProducts(Id)
-
----
-
-### Partition Strategy
-
-Partition by RANGE (ScrapedAt)
-
-Aylık partition önerilir:
-
-- competitor_price_history_2026_01
-- competitor_price_history_2026_02
-
-Sebep:
-
-- Büyük tablo büyümesini engellemek
-- Query performansı
-- Archive kolaylığı
-
----
-
-### Index Strategy
-
-Her partition’da:
-
-- (CompetitorProductId, ScrapedAt DESC)
-- (TenantId, ScrapedAt DESC)
-
----
-
-# 5. Repricing Engine Tabloları
-
----
-
-## 5.1 PricingRules
-
-Tenant bazlı kurallar.
-
-**PricingRules**
-
-- Id (UUID) PK
-- TenantId (UUID)
-- RuleName (varchar 200)
-- StrategyType (smallint)
-- Priority (int)
-- IsActive (boolean)
-- CreatedAt
-- UpdatedAt
+```sql
+Seller
+- id (bigint, PK)
+- marketplace_id (FK)
+- external_seller_id (varchar)
+- name (varchar)
+- rating (decimal)
+- rating_count (int)
+- is_official_store (boolean)
+- first_seen_at (timestamp)
+- last_seen_at (timestamp)
+```
 
 Index:
-- (TenantId, IsActive)
+
+* unique(marketplace_id, external_seller_id)
+* (rating DESC)
 
 ---
 
-## 5.2 PricingRuleConditions
+## 2.6 Offer (Product x Seller)
 
-**PricingRuleConditions**
+Bir ürünün bir satıcı tarafından satılan versiyonu.
 
-- Id (UUID) PK
-- RuleId (UUID) FK → PricingRules
-- ConditionType (smallint)
-- Operator (smallint)
-- Value (varchar 200)
+```sql
+Offer
+- id (bigint, PK)
+- marketplace_id (FK)
+- product_id (FK)
+- seller_id (FK)
+- first_seen_at
+- last_seen_at
+- is_active (boolean)
+```
+
+Unique:
+
+* (product_id, seller_id)
 
 Index:
-- (RuleId)
+
+* (product_id)
+* (seller_id)
 
 ---
 
-## 5.3 PricingRuleActions
+# 3️⃣ SNAPSHOT LAYER (SİSTEMİN KALBİ)
 
-**PricingRuleActions**
+Bu sistemin en kritik katmanıdır.
 
-- Id (UUID) PK
-- RuleId (UUID) FK → PricingRules
-- ActionType (smallint)
-- ActionValue (decimal 18,2)
+Her analiz buradan çıkar.
+
+---
+
+## 3.1 OfferDailySnapshot
+
+Her gün her offer için tek kayıt.
+
+```sql
+OfferDailySnapshot
+- id (bigint, PK)
+- offer_id (FK)
+- snapshot_date (date)
+- price (numeric)
+- discounted_price (numeric)
+- stock (int)
+- cargo_price (numeric)
+- is_buybox (boolean)
+- scraped_at (timestamp)
+```
+
+Unique:
+
+* (offer_id, snapshot_date)
 
 Index:
-- (RuleId)
+
+* (snapshot_date)
+* (offer_id, snapshot_date)
+
+Partition Strategy:
+
+* RANGE partition by snapshot_date (monthly)
+
+Bu tablo 100M+ satır olabilir.
 
 ---
 
-# 6. Job & Queue Tracking
+## 3.2 ProductDailySnapshot
+
+Ürün bazlı günlük özet.
+
+```sql
+ProductDailySnapshot
+- id (bigint, PK)
+- product_id (FK)
+- snapshot_date (date)
+- min_price
+- max_price
+- avg_price
+- median_price
+- active_seller_count
+- total_stock
+- buybox_price
+- created_at
+```
+
+Unique:
+
+* (product_id, snapshot_date)
 
 ---
 
-## 6.1 ScrapeJobs
+## 3.3 CategoryDailyMetrics
 
-**ScrapeJobs**
+Kategori snapshot.
 
-- Id (UUID) PK
-- TenantId (UUID)
-- CompetitorProductId (UUID)
-- Status (smallint)
-- RetryCount (int)
-- NextRunAt (timestamp)
-- LastError (text)
-- CreatedAt
-- UpdatedAt
+```sql
+CategoryDailyMetrics
+- id (bigint, PK)
+- category_id (FK)
+- snapshot_date (date)
+- product_count
+- avg_price
+- median_price
+- min_price
+- max_price
+- price_std_dev
+- competition_score
+- volatility_score
+- created_at
+```
+
+Unique:
+
+* (category_id, snapshot_date)
+
+---
+
+# 4️⃣ EVENT-BASED HISTORY LAYER
+
+Storage optimizasyonu için.
+
+---
+
+## 4.1 PriceChangeEvent
+
+```sql
+PriceChangeEvent
+- id (bigint, PK)
+- offer_id (FK)
+- old_price
+- new_price
+- change_percent
+- changed_at (timestamp)
+```
 
 Index:
-- (Status, NextRunAt)
-- (TenantId)
+
+* (offer_id)
+* (changed_at)
 
 ---
 
-# 7. Audit & Soft Delete
+## 4.2 StockChangeEvent
 
-Soft delete olan tablolar:
-
-- Products
-- CompetitorProducts
-- PricingRules
-
-Alan:
-
-- IsDeleted (boolean)
-
-Hard delete:
-
-- PriceHistory (asla soft delete yapılmaz)
+```sql
+StockChangeEvent
+- id (bigint, PK)
+- offer_id (FK)
+- old_stock
+- new_stock
+- estimated_units_sold
+- changed_at
+```
 
 ---
 
-# 8. Geleceğe Hazırlık
+# 5️⃣ INTELLIGENCE LAYER (DERIVED)
 
-Bu tasarım:
-
-- Microservice’e evrilebilir
-- Read replica destekler
-- Event-driven modele uyumlu
-- CQRS’e evrilebilir
+Ham veri değil, hesaplanmış veri.
 
 ---
 
-# 9. Kritik Performans Notları
+## 5.1 ProductAnalytics
 
-- PriceHistory write-heavy → connection pool optimize edilmeli
-- Insert bulk yapılmalı
-- EF tarafında tracking kapalı olmalı
-- AsNoTracking kullanılmalı
-
----
-
-# 10. Bu Tasarımın Sağladığı Güç
-
-- 10K tenant destekler
-- Milyonlarca price history kaydı kaldırır
-- Repricing hızlı çalışır
-- Scraper performanslıdır
-- SaaS ölçeklenebilir
+```sql
+ProductAnalytics
+- id (PK)
+- product_id (FK)
+- date
+- estimated_daily_sales
+- estimated_monthly_sales
+- price_volatility_score
+- competition_score
+- seller_churn_rate
+- updated_at
+```
 
 ---
 
-END OF DATABASE DESIGN V2
+## 5.2 CategoryAnalytics
+
+```sql
+CategoryAnalytics
+- id (PK)
+- category_id (FK)
+- date
+- opportunity_score
+- saturation_index
+- price_gap_index
+- updated_at
+```
+
+---
+
+## 5.3 SellerAnalytics
+
+```sql
+SellerAnalytics
+- id
+- seller_id (FK)
+- date
+- active_product_count
+- estimated_daily_sales
+- aggressiveness_score
+- avg_price_position
+- updated_at
+```
+
+---
+
+# 6️⃣ SAAS LAYER
+
+Kullanıcı verisi global datadan ayrı.
+
+---
+
+## 6.1 User
+
+```sql
+User
+- id
+- email
+- password_hash
+- role
+- plan_type
+- is_active
+- created_at
+```
+
+---
+
+## 6.2 WatchlistProduct
+
+```sql
+WatchlistProduct
+- id
+- user_id (FK)
+- product_id (FK)
+- created_at
+```
+
+Unique:
+
+* (user_id, product_id)
+
+---
+
+## 6.3 AlertRule
+
+```sql
+AlertRule
+- id
+- user_id (FK)
+- product_id (nullable FK)
+- category_id (nullable FK)
+- rule_type
+- threshold_value
+- is_active
+- created_at
+```
+
+---
+
+# 7️⃣ RELATIONSHIP MAP (ÖZET)
+
+```
+Marketplace
+ └── Category
+      └── Product
+           └── Offer
+                ├── OfferDailySnapshot
+                ├── PriceChangeEvent
+                └── StockChangeEvent
+
+Product
+ ├── ProductDailySnapshot
+ └── ProductAnalytics
+
+Category
+ ├── CategoryDailyMetrics
+ └── CategoryAnalytics
+
+Seller
+ ├── Offer
+ └── SellerAnalytics
+```
+
+---
+
+# 8️⃣ SCALE PLAN
+
+### 0–1M snapshot
+
+Single DB yeterli
+
+### 10M+
+
+Partition zorunlu
+
+### 100M+
+
+* Partition by month
+* Read replica
+* Analytics ayrı DB (opsiyonel)
+
+---
+
+# 9️⃣ FAZ UYUMLULUK
+
+## Faz 1
+
+* Core tables
+* OfferDailySnapshot
+* CategoryDailyMetrics
+
+## Faz 2
+
+* Analytics tables
+* Event tables aktif
+
+## Faz 3
+
+* Multi-marketplace
+* API exposure
+* External BI access
+
+---
+
+# 10️⃣ BU DB NE DEĞİL?
+
+❌ Repricing engine değil
+❌ Seller internal ERP değil
+❌ Kullanıcı datası ile çalışan sistem değil
+
+Bu:
+
+> Türkiye marketplace intelligence veri altyapısıdır.
+
+---
+
+# ŞU AN NEREDEYİZ?
+
+Planına göre:
+
+Product Vision ✅
+System Architecture ✅
+Database Design ✅
+Scraping & Data Collection ⬅ BURADAYIZ
+
+---
